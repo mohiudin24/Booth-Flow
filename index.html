@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BoothFlow — CC2 Group 5 Booth Shift Management</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">BF</div>
+      <div>
+        <div class="brand-name">BoothFlow</div>
+        <div class="brand-sub">CC2 Group 5 Event</div>
+      </div>
+      <button class="icon-btn sidebar-close" id="sidebarClose" aria-label="Close navigation">×</button>
+    </div>
+    <nav class="nav" aria-label="Main">
+      <button class="nav-item active" data-view="dashboard" data-testid="nav-dashboard">Dashboard</button>
+      <button class="nav-item" data-view="timetable" data-testid="nav-timetable">Timetable</button>
+      <button class="nav-item" data-view="members" data-testid="nav-members">Members</button>
+      <button class="nav-item" data-view="leaderboard" data-testid="nav-leaderboard">Leaderboard</button>
+      <button class="nav-item" data-view="manage" data-testid="nav-manage">Manage &amp; Data</button>
+    </nav>
+    <div class="sidebar-note muted">
+      Data snapshot from the CC2_Group5 sheet taken 13 Dec 2026. The live sheet may change; this app does not auto-sync with it. Shift changes sync live between everyone who has this app open (see the status pill at the top).
+    </div>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+
+  <main class="main">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open navigation">☰</button>
+      <div class="topbar-title">
+        <h1 id="pageTitle">Dashboard</h1>
+        <p id="pageSub">Booth coverage at a glance</p>
+      </div>
+      <div class="sync-pill" id="syncPill" data-testid="sync-pill" role="status" aria-live="polite">
+        <span class="sync-dot local" id="syncDot"></span>
+        <span id="syncText">Local only</span>
+        <span class="sync-meta" id="syncMeta"></span>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn btn-ghost" id="btnRegenerateTop" data-testid="btn-regenerate-top">Regenerate schedule</button>
+        <button class="btn btn-primary" id="btnAddShiftTop" data-testid="btn-add-shift-top">+ Add shift</button>
+      </div>
+    </header>
+
+    <div id="alertBanner"></div>
+
+    <section class="view active" id="view-dashboard">
+      <div class="stat-grid" id="statGrid" data-testid="stat-grid"></div>
+      <div class="card">
+        <div class="card-head">
+          <h2>Booth timetable — all 4 days</h2>
+          <div class="legend">
+            <span class="lg lg-covered">2+ covered</span>
+            <span class="lg lg-insufficient">1 only</span>
+            <span class="lg lg-uncovered">0 uncovered</span>
+            <span class="lg lg-completed">Completed</span>
+          </div>
+        </div>
+        <div id="dashboardTimetable" data-testid="dashboard-timetable"></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>Find shifts</h2>
+          <span class="hint">Filters apply to the shift list below. Click any timetable slot for details.</span>
+        </div>
+        <div class="filters">
+          <label>Search
+            <input type="search" id="filterSearch" data-testid="filter-search" placeholder="Name, note, status…">
+          </label>
+          <label>Member
+            <select id="filterMember" data-testid="filter-member"></select>
+          </label>
+          <label>Date
+            <select id="filterDate" data-testid="filter-date"></select>
+          </label>
+          <label>Status
+            <select id="filterStatus" data-testid="filter-status">
+              <option value="">All statuses</option>
+              <option value="scheduled">Scheduled</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </label>
+          <button class="btn btn-ghost" id="filterClear">Clear filters</button>
+        </div>
+        <div id="filteredShifts" data-testid="filtered-shifts"></div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2>Coverage warnings</h2></div>
+          <div id="warningsList" data-testid="warnings-list"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Upcoming shifts</h2></div>
+          <div id="upcomingList" data-testid="upcoming-list"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Team members</h2><span class="hint">Click a member to open their profile</span></div>
+        <div class="member-chips" id="memberChips" data-testid="member-chips"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-timetable">
+      <div class="card">
+        <div class="card-head wrap">
+          <h2>Timetable</h2>
+          <div class="segmented" role="group" aria-label="Timetable view mode">
+            <button class="seg active" data-ttmode="weekly" data-testid="tt-weekly">Weekly (all 4 days)</button>
+            <button class="seg" data-ttmode="daily" data-testid="tt-daily">Daily</button>
+            <button class="seg" data-ttmode="monthly" data-testid="tt-monthly">December overview</button>
+          </div>
+          <label class="inline-label">Day
+            <select id="ttDate" data-testid="tt-date"></select>
+          </label>
+        </div>
+        <p class="hint">The event runs 4 days, so the weekly view is the full event grid. The December overview shows where the event sits in the month; there are no booth shifts outside 14–17 Dec.</p>
+        <div id="timetableBody" data-testid="timetable-body"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-members">
+      <div id="membersHome">
+        <div class="card">
+          <div class="card-head"><h2>All 15 members</h2><span class="hint">Availability ticked in the original sheet</span></div>
+          <div class="member-grid" id="memberGrid" data-testid="member-grid"></div>
+        </div>
+      </div>
+      <div id="profileHome" hidden></div>
+    </section>
+
+    <section class="view" id="view-leaderboard">
+      <div class="card">
+        <div class="card-head wrap">
+          <h2>Leaderboard</h2>
+          <div class="segmented" role="group" aria-label="Ranking mode">
+            <button class="seg active" data-lbmode="completedHours" data-testid="lb-completed-hours">Most completed hours</button>
+            <button class="seg" data-lbmode="scheduledHours" data-testid="lb-scheduled-hours">Most scheduled hours</button>
+            <button class="seg" data-lbmode="completedShifts" data-testid="lb-completed-shifts">Most completed shifts</button>
+          </div>
+          <button class="btn btn-ghost" id="btnExportLeaderboard" data-testid="btn-export-leaderboard">Export leaderboard CSV</button>
+        </div>
+        <p class="hint">Calculated live from shift records. Cancelled shifts never count. A shift only counts as completed after it is marked completed, which is blocked until the shift has ended.</p>
+        <div id="leaderboardBody" data-testid="leaderboard-body"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-manage">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2>Last-minute changes</h2></div>
+          <p class="hint">Add a shift when someone becomes available, or record a one-time availability exception for a time outside their original ticked availability. Exceptions are labelled everywhere they are used.</p>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btnAddShiftManage" data-testid="btn-add-shift-manage">+ Add shift</button>
+            <button class="btn btn-ghost" id="btnRegenerateManage" data-testid="btn-regenerate-manage">Regenerate auto schedule</button>
+          </div>
+          <h3>Record availability exception</h3>
+          <form id="exceptionForm" data-testid="exception-form">
+            <label>Member <select id="excMember" required></select></label>
+            <label>Date <input type="date" id="excDate" required></label>
+            <div class="form-row">
+              <label>Start <input type="time" id="excStart" required step="900"></label>
+              <label>End <input type="time" id="excEnd" required step="900"></label>
+            </div>
+            <label>Reason <input type="text" id="excReason" placeholder="e.g. Class cancelled, can cover" required></label>
+            <div class="form-error" id="excError" hidden></div>
+            <button class="btn btn-primary" type="submit" data-testid="btn-add-exception">Save exception</button>
+          </form>
+          <h3>Recorded exceptions</h3>
+          <div id="exceptionsList" data-testid="exceptions-list"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Data &amp; backups</h2></div>
+          <p class="hint">Changes are saved in this browser's localStorage only. They do <strong>not</strong> sync to other team members' phones or browsers. Use JSON export/import to move data between devices.</p>
+          <div class="btn-col">
+            <button class="btn btn-ghost" id="btnExportTimetable" data-testid="btn-export-timetable">Export timetable CSV</button>
+            <button class="btn btn-ghost" id="btnExportLeaderboard2">Export leaderboard CSV</button>
+            <button class="btn btn-ghost" id="btnExportJson" data-testid="btn-export-json">Export JSON backup</button>
+            <label class="btn btn-ghost file-btn">Import JSON backup
+              <input type="file" id="importFile" accept=".json,application/json" data-testid="import-file" hidden>
+            </label>
+            <button class="btn btn-danger" id="btnReset" data-testid="btn-reset">Reset to original sheet data</button>
+          </div>
+          <h3>How scheduling works</h3>
+          <ul class="plain-list">
+            <li>Target is exactly 2 people per hourly slot where at least 2 ticked themselves available; 1 where only 1 did (flagged insufficient); 0 where nobody did (flagged uncovered). Nobody is assigned outside their ticked availability by the auto-scheduler.</li>
+            <li>Remaining slots are filled scarcest-first. Among candidates, members with fewer assigned hours go first, back-to-back hours are avoided where an alternative exists, and members with less total availability are preferred so their scarce slots are not wasted.</li>
+            <li>Regenerating replaces only auto-generated <em>scheduled</em> shifts. Manual, completed and cancelled shifts are kept, and the scheduler works around them.</li>
+            <li>The sheet had no separate “preferred timings” column and no legend, so a tick is treated as available/preferred combined. No preferences were invented.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>All shift records</h2><span class="hint">Edit, reassign, complete, cancel or delete. Every change updates the dashboard, timetable, profiles and leaderboard immediately.</span></div>
+        <div id="allShifts" data-testid="all-shifts"></div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      BoothFlow · CC2 Group 5 · Source: CC2_Group5 sheet snapshot 13 Dec 2026 · Stored locally in this browser only — no multi-device sync. The data layer is structured so a shared database (e.g. Firebase/Supabase) can replace localStorage later.
+    </footer>
+  </main>
+</div>
+
+<div class="modal-backdrop" id="detailModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="modal-head"><h2 id="detailTitle">Details</h2><button class="icon-btn" data-close="detailModal" aria-label="Close">×</button></div>
+    <div id="detailBody"></div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="shiftModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="shiftModalTitle">
+    <div class="modal-head"><h2 id="shiftModalTitle">Add shift</h2><button class="icon-btn" data-close="shiftModal" aria-label="Close">×</button></div>
+    <form id="shiftForm" data-testid="shift-form">
+      <input type="hidden" id="sfId">
+      <label>Member <select id="sfMember" data-testid="sf-member" required></select></label>
+      <label>Date <input type="date" id="sfDate" data-testid="sf-date" required></label>
+      <div class="form-row">
+        <label>Start <input type="time" id="sfStart" data-testid="sf-start" required step="900"></label>
+        <label>End <input type="time" id="sfEnd" data-testid="sf-end" required step="900"></label>
+      </div>
+      <label>Status
+        <select id="sfStatus" data-testid="sf-status">
+          <option value="scheduled">Scheduled</option>
+          <option value="completed">Completed</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </label>
+      <label>Notes <input type="text" id="sfNotes" data-testid="sf-notes" placeholder="Optional"></label>
+      <label class="check-label">
+        <input type="checkbox" id="sfException" data-testid="sf-exception">
+        One-time availability exception (member was not ticked available for this time, but confirmed they can do it)
+      </label>
+      <label id="sfExceptionReasonWrap" hidden>Exception reason
+        <input type="text" id="sfExceptionReason" data-testid="sf-exception-reason" placeholder="e.g. Confirmed on WhatsApp">
+      </label>
+      <div class="coverage-note" id="sfCoverage" data-testid="sf-coverage"></div>
+      <div class="form-error" id="sfError" data-testid="sf-error" hidden></div>
+      <div class="btn-row end">
+        <button class="btn btn-ghost" type="button" data-close="shiftModal">Cancel</button>
+        <button class="btn btn-primary" type="submit" data-testid="sf-save">Save shift</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="confirmModal" hidden>
+  <div class="modal modal-small" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-head"><h2 id="confirmTitle">Are you sure?</h2></div>
+    <p id="confirmBody"></p>
+    <div class="btn-row end">
+      <button class="btn btn-ghost" id="confirmNo" data-testid="confirm-no">Cancel</button>
+      <button class="btn btn-danger" id="confirmYes" data-testid="confirm-yes">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="firebase-config.js"></script>
+<script src="script.js"></script>
+</body>
+</html>

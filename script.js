@@ -743,7 +743,7 @@ function renderDashboard() {
   slots.filter(s => s.count < 2).forEach(s => {
     warnHtml.push('<button type="button" class="warning-item' + (s.count === 0 ? " uncovered" : "") +
       '" data-slot="' + s.date + "|" + s.hour + '"><span>' + (s.count === 0 ? "🔴" : "🟠") + "</span><span><strong>" +
-      dayLabel(s.date) + ", " + fmtTime(s.start) + " – " + fmtTime(s.end) + "</strong> — " +
+      dayLabel(s.date) + ", " + fmtTime(s.start) + " – " + fmtTime(s.end) + "</strong>: " +
       (s.count === 0 ? "uncovered" : "only 1 person assigned") + ". " + s.available.length +
       " member(s) ticked available for this slot.</span></button>");
   });
@@ -865,7 +865,7 @@ function renderProfile(memberId) {
     '<p class="hint" style="margin:3px 0">Original sheet name: “' + esc(m.originalName) + "” · Member " + (idx + 1) + " of 15</p>" +
     '<div class="bar" style="max-width:420px"><div style="width:' + Math.round(total / maxHours * 100) + '%"></div></div>' +
     '<p class="hint" style="margin:5px 0 0">Participation: ' + total + "h assigned of " + availTotal +
-    " ticked-available slot(s)" + (availTotal ? " (" + Math.round(total / availTotal * 100) + "% of their availability used)" : " — this member ticked no availability in the sheet") + "</p>" +
+    " ticked-available slot(s)" + (availTotal ? " (" + Math.round(total / availTotal * 100) + "% of their availability used)" : "; this member ticked no availability in the sheet") + "</p>" +
     '</div><button class="btn btn-primary" data-action="add-for-member" data-id="' + m.id + '">+ Add shift for this member</button></div>' +
     '<div class="stat-grid" style="margin-top:16px">' +
     [["Scheduled shifts", st.scheduledShifts], ["Completed shifts", st.completedShifts],
@@ -1010,7 +1010,7 @@ function renderSyncPill() {
     local: "Local only",
     connecting: "Connecting…",
     live: "Live synced",
-    offline: "Offline — saved on this device"
+    offline: "Offline, saved on this device"
   };
   dot.className = "sync-dot " + sync.status;
   text.textContent = labels[sync.status] || sync.status;
@@ -1223,8 +1223,8 @@ async function initSync() {
 
 /* ---------- Navigation ---------- */
 const PAGE_META = {
-  dashboard: ["Dashboard", "Booth coverage at a glance"],
-  timetable: ["Timetable", "Daily, weekly and December views — click a slot for details"],
+  dashboard: ["Dashboard", "Coverage, timetable and warnings"],
+  timetable: ["Timetable", "Daily, weekly and December views. Click a slot for details"],
   members: ["Members", "All 15 profiles, synced with the timetable and leaderboard"],
   leaderboard: ["Leaderboard", "Participation rankings from actual shift records"],
   manage: ["Manage & Data", "Last-minute changes, exceptions, exports and backups"]
@@ -1262,8 +1262,8 @@ function openSlotDetail(date, hour) {
   const assignedIds = new Set(cov.covering.map(s => s.memberId));
   const availableFree = cov.available.filter(m => !assignedIds.has(m.id));
   const statusText = cov.count >= 2 ? "✅ Covered (" + cov.count + " people)"
-    : cov.count === 1 ? "🟠 Insufficient — only 1 person (target 2)"
-    : "🔴 Uncovered — nobody assigned";
+    : cov.count === 1 ? "🟠 Insufficient: only 1 person (target 2)"
+    : "🔴 Uncovered: nobody assigned";
   $("#detailBody").innerHTML =
     "<p><strong>" + statusText + "</strong></p>" +
     "<h3>Assigned</h3>" + (cov.covering.length ? shiftTable(cov.covering, true) : '<div class="empty">Nobody assigned to this slot.</div>') +
@@ -1337,7 +1337,7 @@ function validateShift(v) {
   }
 
   if (v.status === "completed" && new Date(v.date + "T" + v.end + ":00") > new Date())
-    errors.push("This shift has not ended yet, so it cannot be marked completed. A future shift never counts as completed — mark it completed after " +
+    errors.push("This shift has not ended yet, so it cannot be marked completed. A future shift never counts as completed; mark it completed after " +
       fmtTime(v.end) + " on " + dayLabel(v.date) + ".");
   return errors;
 }
@@ -1353,7 +1353,7 @@ function updateCoverageNote() {
     (v.status === "cancelled" ? "; a cancelled shift adds no coverage."
       : "; saving this shift makes it " + (others.length + 1) + " (target 2).") +
     (m ? (ticked ? " " + m.name + " ticked this time as available."
-      : " " + m.name + " did NOT tick this time — an exception is required.") : "") +
+      : " " + m.name + " did NOT tick this time; an exception is required.") : "") +
     (exclusivePairViolation(v.memberId, v.date, v.start, v.end, v.id || null)
       ? " ⚠️ That time is already fully covered by two people; this will be blocked on save."
       : "");

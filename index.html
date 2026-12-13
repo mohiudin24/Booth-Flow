@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BoothFlow — CC2 Group 5 Booth Shift Management</title>
+<title>BoothFlow: CC2 Group 5 Booth Shift Management</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -35,7 +35,7 @@
       <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open navigation">☰</button>
       <div class="topbar-title">
         <h1 id="pageTitle">Dashboard</h1>
-        <p id="pageSub">Booth coverage at a glance</p>
+        <p id="pageSub">Coverage, timetable and warnings</p>
       </div>
       <div class="sync-pill" id="syncPill" data-testid="sync-pill" role="status" aria-live="polite">
         <span class="sync-dot local" id="syncDot"></span>
@@ -54,7 +54,7 @@
       <div class="stat-grid" id="statGrid" data-testid="stat-grid"></div>
       <div class="card">
         <div class="card-head">
-          <h2>Booth timetable — all 4 days</h2>
+          <h2>Booth timetable, all 4 days</h2>
           <div class="legend">
             <span class="lg lg-covered">2+ covered</span>
             <span class="lg lg-insufficient">1 only</span>
@@ -177,7 +177,7 @@
         </div>
         <div class="card">
           <div class="card-head"><h2>Data &amp; backups</h2></div>
-          <p class="hint">Changes are saved in this browser's localStorage only. They do <strong>not</strong> sync to other team members' phones or browsers. Use JSON export/import to move data between devices.</p>
+          <p class="hint">Changes save in this browser and sync live to everyone else who has the app open. JSON export/import still works as a manual backup.</p>
           <div class="btn-col">
             <button class="btn btn-ghost" id="btnExportTimetable" data-testid="btn-export-timetable">Export timetable CSV</button>
             <button class="btn btn-ghost" id="btnExportLeaderboard2">Export leaderboard CSV</button>
@@ -203,7 +203,7 @@
     </section>
 
     <footer class="footer">
-      BoothFlow · CC2 Group 5 · Source: CC2_Group5 sheet snapshot 13 Dec 2026 · Stored locally in this browser only — no multi-device sync. The data layer is structured so a shared database (e.g. Firebase/Supabase) can replace localStorage later.
+      BoothFlow · CC2 Group 5 · Source: CC2_Group5 sheet snapshot, 13 Dec 2026 · Changes sync live between everyone with the app open.
     </footer>
   </main>
 </div>

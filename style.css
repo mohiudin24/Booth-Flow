@@ -271,3 +271,12 @@ html,body{overflow-x:clip}
   .sync-pill{order:3;font-size:12px;padding:6px 10px}
   .sync-meta{font-size:11px}
 }
+
+/* Registry */
+.registry-filters{grid-template-columns:1fr;margin-bottom:13px}
+.registry-filters label{margin-bottom:0}
+.badge-method{background:#e6f4ea;color:var(--covered-ink)}
+.reg-amount{font-weight:800;white-space:nowrap}
+.reg-time{white-space:nowrap;color:var(--muted);font-size:13px}
+#registryList .table-wrap{max-height:560px;overflow:auto}
+#registryByMethod .list-item{font-size:14.5px}

@@ -22,6 +22,7 @@
       <button class="nav-item" data-view="timetable" data-testid="nav-timetable">Timetable</button>
       <button class="nav-item" data-view="members" data-testid="nav-members">Members</button>
       <button class="nav-item" data-view="leaderboard" data-testid="nav-leaderboard">Leaderboard</button>
+      <button class="nav-item" data-view="registry" data-testid="nav-registry">Registry</button>
       <button class="nav-item" data-view="manage" data-testid="nav-manage">Manage &amp; Data</button>
     </nav>
     <div class="sidebar-note muted">
@@ -151,6 +152,55 @@
       </div>
     </section>
 
+    <section class="view" id="view-registry">
+      <div class="stat-grid" id="registryStats" data-testid="registry-stats"></div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h2 id="registryFormTitle">Add registry entry</h2></div>
+          <p class="hint">Customer name or TP number: at least one is required. The time is recorded automatically when you save. Entries sync live to everyone with the app open, and anyone can edit them.</p>
+          <form id="registryForm" data-testid="registry-form">
+            <input type="hidden" id="regId">
+            <label>Customer name <input type="text" id="regName" data-testid="reg-name" placeholder="e.g. Ahmad" autocomplete="off"></label>
+            <label>TP number <input type="text" id="regTp" data-testid="reg-tp" placeholder="e.g. TP012345" autocomplete="off"></label>
+            <div class="form-row">
+              <label>Payment amount (RM) <input type="number" id="regAmount" data-testid="reg-amount" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required></label>
+              <label>Payment method
+                <select id="regMethod" data-testid="reg-method" required>
+                  <option value="">Select method</option>
+                  <option>Touch 'n Go</option>
+                  <option>Cash</option>
+                </select>
+              </label>
+            </div>
+            <label>Recorded by (optional) <select id="regRecordedBy" data-testid="reg-recorded-by"></select></label>
+            <label>Notes (optional) <input type="text" id="regNotes" data-testid="reg-notes" placeholder="Optional" autocomplete="off"></label>
+            <div class="coverage-note" id="regCreatedNote" data-testid="reg-created-note" hidden></div>
+            <div class="form-error" id="regError" data-testid="reg-error" hidden></div>
+            <div class="btn-row">
+              <button class="btn btn-primary" type="submit" id="regSave" data-testid="reg-save">Save entry</button>
+              <button class="btn btn-ghost" type="button" id="regCancelEdit" data-testid="reg-cancel-edit" hidden>Cancel edit</button>
+            </div>
+          </form>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Collected by method</h2></div>
+          <div id="registryByMethod" data-testid="registry-by-method"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head wrap">
+          <h2>Registry records</h2>
+          <button class="btn btn-ghost" id="btnExportRegistry" data-testid="btn-export-registry">Export registry CSV</button>
+        </div>
+        <div class="filters registry-filters">
+          <label>Search
+            <input type="search" id="registrySearch" data-testid="registry-search" placeholder="Customer name or TP number">
+          </label>
+        </div>
+        <div id="registryList" data-testid="registry-list"></div>
+      </div>
+    </section>
+
     <section class="view" id="view-manage">
       <div class="grid-2">
         <div class="card">
@@ -177,7 +227,7 @@
         </div>
         <div class="card">
           <div class="card-head"><h2>Data &amp; backups</h2></div>
-          <p class="hint">Changes save in this browser and sync live to everyone else who has the app open. JSON export/import still works as a manual backup.</p>
+          <p class="hint">Changes save in this browser and sync live to everyone else who has the app open. JSON export/import still works as a manual backup. Resetting the schedule keeps all registry entries.</p>
           <div class="btn-col">
             <button class="btn btn-ghost" id="btnExportTimetable" data-testid="btn-export-timetable">Export timetable CSV</button>
             <button class="btn btn-ghost" id="btnExportLeaderboard2">Export leaderboard CSV</button>

@@ -71,6 +71,7 @@ Keep `index.html`, `style.css`, `script.js` and `firebase-config.js` in the same
   Cancelled shifts never count; a shift counts as completed only after it is
   marked completed, which is **blocked until the shift has ended** (a future
   shift never counts as completed).
+- **Registry:** customer payment records (below).
 - **Manage & Data:** last-minute changes and data tools (below).
 
 ### Add / edit / delete / reassign / complete / cancel
@@ -93,6 +94,32 @@ Validation on save:
 - Dates outside the event are allowed (with an exception), which is also how
   past/completed shifts can be recorded.
 
+### Registry (customer payments)
+
+Open **Registry** to record a customer payment. Fill in:
+
+- **Customer name or TP number:** at least one of the two is required.
+- **Payment amount (RM)** and **payment method:** Touch 'n Go or Cash.
+- **Recorded by** (optional, pick your name) and **notes** (optional).
+
+The **time is recorded automatically** when you save. You cannot type or
+change it; editing an entry keeps its original recorded time and only
+updates the other fields.
+
+Records show newest first, with search by customer name or TP number.
+The top of the page shows total entries, total collected, today's total,
+and a breakdown by payment method. **Export registry CSV** downloads all
+entries.
+
+Registry entries are part of the shared state, so they **sync live to
+everyone** with the app open, and anyone can add, edit or delete entries
+(delete asks for confirmation first). They are included in the JSON
+backup export. **Resetting the schedule does not delete registry
+entries**, and regenerating the schedule does not touch them. After an
+app update, everyone should refresh the page once so all phones run the
+same version.
+
+
 ### Availability exceptions
 
 In **Manage & Data**, record a one-time exception (member, date, time, reason)
@@ -104,10 +131,11 @@ availability everywhere.
 
 - **Export timetable CSV:** every shift plus a per-slot coverage summary.
 - **Export leaderboard CSV:** rankings in the currently selected mode.
+- **Export registry CSV:** every registry entry with time, customer, TP number, amount, method and who recorded it.
 - **Export JSON backup:** the complete app state.
 - **Import JSON backup:** validated first, asks before overwriting.
 - **Reset to original sheet data:** asks first, then restores the 13 Dec 2026
-  snapshot and regenerates the auto-schedule.
+  snapshot and regenerates the auto-schedule. Registry entries are kept.
 
 ## Mobile use
 

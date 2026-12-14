@@ -347,7 +347,8 @@ function toast(msg, isError) {
 
 /* ---------- State ---------- */
 let state = null;
-const ui = { view: "dashboard", ttMode: "weekly", ttDate: EVENT.dates[0], profileId: null, lbMode: "completedHours" };
+const ui = { view: "dashboard", ttMode: "weekly", ttDate: EVENT.dates[0], profileId: null, lbMode: "completedHours", registrySearch: "", editingRegistryId: null };
+const PAYMENT_METHODS = ["Touch 'n Go", "Cash"];
 
 function freshState() {
   const s = {
@@ -355,6 +356,8 @@ function freshState() {
     members: JSON.parse(JSON.stringify(ORIGINAL_MEMBERS)),
     shifts: [],
     exceptions: [],
+    registry: [],
+    registryUpdatedAt: 0,
     createdAt: new Date().toISOString(),
     source: "CC2_Group5 sheet snapshot 2026-12-13"
   };
@@ -368,6 +371,8 @@ function loadState() {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.members) && Array.isArray(parsed.shifts)) {
         parsed.exceptions = Array.isArray(parsed.exceptions) ? parsed.exceptions : [];
+        parsed.registry = Array.isArray(parsed.registry) ? parsed.registry : [];
+        parsed.registryUpdatedAt = typeof parsed.registryUpdatedAt === "number" ? parsed.registryUpdatedAt : 0;
         return parsed;
       }
     }
@@ -386,6 +391,8 @@ function loadState() {
           members: legacy.members,
           shifts: kept,
           exceptions: Array.isArray(legacy.exceptions) ? legacy.exceptions : [],
+          registry: Array.isArray(legacy.registry) ? legacy.registry : [],
+          registryUpdatedAt: typeof legacy.registryUpdatedAt === "number" ? legacy.registryUpdatedAt : 0,
           createdAt: legacy.createdAt || new Date().toISOString(),
           source: (legacy.source || "CC2_Group5 sheet snapshot 2026-12-13") +
             " · migrated from boothflow.v1 (auto schedule regenerated)"
@@ -926,6 +933,7 @@ function renderAll() {
   renderTimetable();
   renderMembers();
   renderLeaderboard();
+  renderRegistry();
   renderManage();
 }
 function commit(msg) {
@@ -1050,6 +1058,12 @@ function normalizeRemoteState(s) {
     version: s.version || STATE_VERSION,
     members, shifts,
     exceptions: asArray(s.exceptions),
+    /* Firebase drops empty arrays, so a registry with no entries comes
+       back absent; asArray restores []. registryUpdatedAt survives as a
+       number and tells "all entries deleted" apart from an old app copy
+       that does not know about the registry at all. */
+    registry: asArray(s.registry).filter(e => e && typeof e === "object" && e.id),
+    registryUpdatedAt: typeof s.registryUpdatedAt === "number" ? s.registryUpdatedAt : 0,
     createdAt: s.createdAt || new Date().toISOString(),
     source: s.source || "live sync"
   };
@@ -1072,6 +1086,18 @@ function applyRemoteEnvelope(env, opts) {
     renderSyncPill();
     return false;
   }
+  /* An old cached copy of the app (from before the registry existed)
+     pushes whole state with no registry field. That must not wipe the
+     team's entries: keep the local registry and push it back. A real
+     "delete every entry" from a current copy carries registryUpdatedAt,
+     so it is accepted as an empty registry instead. */
+  let restoreRegistry = false;
+  if (env.state && !env.state.registry && !(next.registryUpdatedAt > 0) &&
+      state && Array.isArray(state.registry) && state.registry.length) {
+    next.registry = state.registry;
+    next.registryUpdatedAt = state.registryUpdatedAt || 0;
+    restoreRegistry = true;
+  }
   state = next;
   sync.lastUpdatedAt = env.updatedAt;
   sync.dirty = false;
@@ -1081,6 +1107,7 @@ function applyRemoteEnvelope(env, opts) {
   buildSelects();
   renderAll();
   setSyncStatus("live");
+  if (restoreRegistry) { sync.dirty = true; scheduleSyncPush(); }
   return true;
 }
 function maybeApplyPendingRemote() {
@@ -1227,6 +1254,7 @@ const PAGE_META = {
   timetable: ["Timetable", "Daily, weekly and December views. Click a slot for details"],
   members: ["Members", "All 15 profiles, synced with the timetable and leaderboard"],
   leaderboard: ["Leaderboard", "Participation rankings from actual shift records"],
+  registry: ["Registry", "Customer payments, recorded with time and synced live"],
   manage: ["Manage & Data", "Last-minute changes, exceptions, exports and backups"]
 };
 function showView(view) {
@@ -1443,6 +1471,174 @@ function regenerate() {
     });
 }
 
+
+/* ---------- Registry (customer payments) ----------
+   Entries live in state.registry, so the existing localStorage +
+   whole-state Firebase sync carries them to every phone live. Anyone
+   with the app open can add, edit and delete entries. createdAt is set
+   once at save time and never changes; edits stamp updatedAt. */
+const fmtRM = n => "RM " + Number(n || 0).toFixed(2);
+function fmtRegistryTime(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return String(iso || "");
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) +
+    ", " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+const registryEntries = () => (Array.isArray(state.registry) ? state.registry : [])
+  .slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+function registryTotals() {
+  const entries = registryEntries();
+  const today = new Date();
+  const sameDay = iso => { const d = new Date(iso);
+    return d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate(); };
+  const byMethod = {};
+  PAYMENT_METHODS.forEach(m => { byMethod[m] = { count: 0, total: 0 }; });
+  entries.forEach(e => {
+    if (!byMethod[e.method]) byMethod[e.method] = { count: 0, total: 0 };
+    byMethod[e.method].count++;
+    byMethod[e.method].total += Number(e.amount) || 0;
+  });
+  return {
+    count: entries.length,
+    total: entries.reduce((n, e) => n + (Number(e.amount) || 0), 0),
+    todayCount: entries.filter(e => sameDay(e.createdAt)).length,
+    todayTotal: entries.filter(e => sameDay(e.createdAt)).reduce((n, e) => n + (Number(e.amount) || 0), 0),
+    byMethod
+  };
+}
+function renderRegistry() {
+  const statsEl = $("#registryStats");
+  if (!statsEl) return;
+  const t = registryTotals();
+  const stat = (label, value, sub, testid) =>
+    '<div class="stat"><div class="stat-label">' + label + '</div><div class="stat-value" data-testid="' +
+    testid + '">' + value + '</div><div class="stat-sub">' + sub + "</div></div>";
+  statsEl.innerHTML =
+    stat("Registry entries", t.count, "All recorded payments", "reg-stat-count") +
+    stat("Total collected", fmtRM(t.total), "All entries", "reg-stat-total") +
+    stat("Collected today", fmtRM(t.todayTotal), t.todayCount + " entr" + (t.todayCount === 1 ? "y" : "ies") + " today", "reg-stat-today");
+  $("#registryByMethod").innerHTML = PAYMENT_METHODS.map(m =>
+    '<div class="list-item"><span><span class="badge badge-method">' + esc(m) + '</span> ' +
+    t.byMethod[m].count + ' entr' + (t.byMethod[m].count === 1 ? "y" : "ies") +
+    '</span><span class="reg-amount">' + fmtRM(t.byMethod[m].total) + "</span></div>").join("");
+  const q = ui.registrySearch.trim().toLowerCase();
+  const rows = registryEntries().filter(e => !q ||
+    String(e.customerName || "").toLowerCase().includes(q) ||
+    String(e.tpNumber || "").toLowerCase().includes(q));
+  $("#registryList").innerHTML = rows.length
+    ? '<div class="table-wrap"><table data-testid="registry-table"><thead><tr>' +
+      "<th>Time</th><th>Customer</th><th>TP number</th><th>Amount</th><th>Method</th><th>Recorded by</th><th></th></tr></thead><tbody>" +
+      rows.map(e => {
+        const by = e.recordedBy ? memberById(e.recordedBy) : null;
+        return "<tr><td class=\"reg-time\">" + esc(fmtRegistryTime(e.createdAt)) + "</td>" +
+          "<td>" + (e.customerName ? "<strong>" + esc(e.customerName) + "</strong>" : '<span class="hint">Not given</span>') +
+          (e.notes ? '<br><span class="hint">' + esc(e.notes) + "</span>" : "") + "</td>" +
+          "<td>" + (e.tpNumber ? esc(e.tpNumber) : '<span class="hint">Not given</span>') + "</td>" +
+          '<td class="reg-amount">' + fmtRM(e.amount) + "</td>" +
+          '<td><span class="badge badge-method">' + esc(e.method) + "</span></td>" +
+          "<td>" + (by ? esc(by.name) : '<span class="hint">Not specified</span>') + "</td>" +
+          '<td><div class="row-actions">' +
+          '<button class="btn btn-ghost btn-sm" data-action="edit-registry" data-id="' + e.id + '">Edit</button>' +
+          '<button class="btn btn-ghost btn-sm" data-action="delete-registry" data-id="' + e.id + '">Delete</button>' +
+          "</div></td></tr>";
+      }).join("") + "</tbody></table></div>"
+    : '<div class="empty">' + (q
+        ? "No registry entries match that search."
+        : "No registry entries yet. Add the first payment with the form above.") + "</div>";
+}
+function resetRegistryForm() {
+  ui.editingRegistryId = null;
+  $("#registryForm").reset();
+  $("#regId").value = "";
+  $("#registryFormTitle").textContent = "Add registry entry";
+  $("#regSave").textContent = "Save entry";
+  $("#regCancelEdit").hidden = true;
+  $("#regCreatedNote").hidden = true;
+  $("#regError").hidden = true;
+}
+function openRegistryEdit(id) {
+  const e = (state.registry || []).find(x => x.id === id);
+  if (!e) return;
+  ui.editingRegistryId = id;
+  $("#regId").value = e.id;
+  $("#regName").value = e.customerName || "";
+  $("#regTp").value = e.tpNumber || "";
+  $("#regAmount").value = Number(e.amount).toFixed(2);
+  $("#regMethod").value = e.method || "";
+  $("#regRecordedBy").value = e.recordedBy || "";
+  $("#regNotes").value = e.notes || "";
+  $("#registryFormTitle").textContent = "Edit registry entry";
+  $("#regSave").textContent = "Save changes";
+  $("#regCancelEdit").hidden = false;
+  const note = $("#regCreatedNote");
+  note.textContent = "Recorded " + fmtRegistryTime(e.createdAt) + ". The recorded time does not change when you edit.";
+  note.hidden = false;
+  $("#regError").hidden = true;
+  $("#registryForm").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("#regName").focus();
+}
+function submitRegistryForm(ev) {
+  ev.preventDefault();
+  const customerName = $("#regName").value.trim();
+  const tpNumber = $("#regTp").value.trim();
+  const amount = Math.round(Number($("#regAmount").value) * 100) / 100;
+  const method = $("#regMethod").value;
+  const err = $("#regError");
+  const fail = msg => { err.textContent = msg; err.hidden = false; };
+  if (!customerName && !tpNumber) return fail("Enter the customer name or the TP number. At least one is required.");
+  if (!isFinite(amount) || amount <= 0) return fail("Enter a payment amount above RM 0.00.");
+  if (!PAYMENT_METHODS.includes(method)) return fail("Select a payment method.");
+  err.hidden = true;
+  if (!Array.isArray(state.registry)) state.registry = [];
+  const now = new Date().toISOString();
+  if (ui.editingRegistryId) {
+    const e = state.registry.find(x => x.id === ui.editingRegistryId);
+    if (!e) { resetRegistryForm(); return fail("That entry no longer exists. It may have been deleted on another phone."); }
+    e.customerName = customerName; e.tpNumber = tpNumber; e.amount = amount;
+    e.method = method; e.recordedBy = $("#regRecordedBy").value || "";
+    e.notes = $("#regNotes").value.trim(); e.updatedAt = now;
+    state.registryUpdatedAt = Date.now();
+    resetRegistryForm();
+    commit("Registry entry updated: " + fmtRM(amount) + " by " + method + ".");
+  } else {
+    state.registry.push({
+      id: uid("reg"), customerName, tpNumber, amount, method,
+      recordedBy: $("#regRecordedBy").value || "", notes: $("#regNotes").value.trim(),
+      createdAt: now, updatedAt: now
+    });
+    state.registryUpdatedAt = Date.now();
+    const keepBy = $("#regRecordedBy").value;
+    resetRegistryForm();
+    $("#regRecordedBy").value = keepBy;
+    commit("Registry entry saved: " + fmtRM(amount) + " by " + method + ".");
+  }
+}
+function handleRegistryAction(action, id) {
+  const e = (state.registry || []).find(x => x.id === id);
+  if (!e) return;
+  if (action === "edit-registry") { openRegistryEdit(id); return; }
+  if (action === "delete-registry") {
+    askConfirm("Delete this registry entry?",
+      (e.customerName || e.tpNumber || "Entry") + ", " + fmtRM(e.amount) + " by " + e.method +
+      ", recorded " + fmtRegistryTime(e.createdAt) + ". This removes it for everyone.",
+      "Delete entry", () => {
+        state.registry = state.registry.filter(x => x.id !== id);
+        state.registryUpdatedAt = Date.now();
+        if (ui.editingRegistryId === id) resetRegistryForm();
+        commit("Registry entry deleted.");
+      });
+  }
+}
+function registryCsv() {
+  const rows = [["Recorded at", "Customer name", "TP number", "Amount (RM)", "Payment method", "Recorded by", "Notes", "Last edited"]];
+  registryEntries().forEach(e => {
+    const by = e.recordedBy ? memberById(e.recordedBy) : null;
+    rows.push([e.createdAt, e.customerName || "", e.tpNumber || "", Number(e.amount).toFixed(2),
+      e.method, by ? by.name : "", e.notes || "", e.updatedAt || ""]);
+  });
+  return rows.map(r => r.map(csvCell).join(",")).join("\r\n");
+}
+
 /* ---------- Export / import / reset ---------- */
 function download(filename, content, type) {
   const blob = new Blob([content], { type: type || "text/plain;charset=utf-8" });
@@ -1486,6 +1682,14 @@ function validateImported(data) {
       !["scheduled", "completed", "cancelled"].includes(s.status))
       return "A shift record is invalid (unknown member, missing time, or bad status). Nothing was imported.";
   }
+  if (data.registry != null) {
+    if (!Array.isArray(data.registry)) return "Backup registry is not a list. Nothing was imported.";
+    for (const e of data.registry) {
+      if (!e || !e.id || !e.createdAt || typeof e.amount !== "number" || !(e.amount > 0) ||
+          !e.method || (!e.customerName && !e.tpNumber))
+        return "A registry entry is invalid (missing time, amount, method, or name/TP number). Nothing was imported.";
+    }
+  }
   return null;
 }
 function importJsonText(text) {
@@ -1495,11 +1699,19 @@ function importJsonText(text) {
   if (problem) { toast("Import failed: " + problem, true); return; }
   askConfirm("Import this backup?",
     "It contains " + data.members.length + " members and " + data.shifts.length +
-    " shifts and will overwrite everything currently in this browser. Export a JSON backup first if you need the current data.",
+    " shifts and will overwrite the schedule in this browser. " +
+    (Array.isArray(data.registry)
+      ? "Its " + data.registry.length + " registry entries will replace the current registry. "
+      : "This backup has no registry, so the current registry entries are kept. ") +
+    "Export a JSON backup first if you need the current data.",
     "Import and overwrite", () => {
       state = {
         version: STATE_VERSION, members: data.members, shifts: data.shifts,
         exceptions: Array.isArray(data.exceptions) ? data.exceptions : [],
+        registry: Array.isArray(data.registry) ? data.registry : (state.registry || []),
+        registryUpdatedAt: Array.isArray(data.registry)
+          ? (typeof data.registryUpdatedAt === "number" ? data.registryUpdatedAt : Date.now())
+          : (state.registryUpdatedAt || 0),
         createdAt: data.createdAt || new Date().toISOString(),
         source: data.source || "Imported backup"
       };
@@ -1511,14 +1723,19 @@ function importJsonText(text) {
 }
 function resetData() {
   askConfirm("Reset to original sheet data?",
-    "All manual changes, exceptions and completed/cancelled records in this browser will be lost, and the " +
-    "auto-schedule will be regenerated from the original CC2_Group5 sheet snapshot (13 Dec 2026).",
-    "Reset everything", () => {
+    "All manual shift changes, exceptions and completed/cancelled records will be lost, and the " +
+    "auto-schedule will be regenerated from the original CC2_Group5 sheet snapshot (13 Dec 2026). " +
+    "Registry entries are kept.",
+    "Reset schedule", () => {
+      const keptRegistry = state.registry || [];
+      const keptRegistryUpdatedAt = state.registryUpdatedAt || 0;
       state = freshState();
+      state.registry = keptRegistry;
+      state.registryUpdatedAt = keptRegistryUpdatedAt;
       ui.profileId = null;
       $("#membersHome").hidden = false; $("#profileHome").hidden = true;
       buildSelects();
-      commit("Reset done. Original sheet dataset and auto-schedule restored.");
+      commit("Reset done. Original schedule restored. Registry entries kept.");
     });
 }
 
@@ -1531,6 +1748,12 @@ function buildSelects() {
   $("#filterDate").innerHTML = '<option value="">All dates</option>' +
     EVENT.dates.map(d => '<option value="' + d + '">' + dayLabel(d) + "</option>").join("");
   $("#ttDate").innerHTML = EVENT.dates.map(d => '<option value="' + d + '">' + dayLabel(d) + "</option>").join("");
+  const regBy = $("#regRecordedBy");
+  if (regBy) {
+    const prev = regBy.value;
+    regBy.innerHTML = '<option value="">Not specified</option>' + memberOptions;
+    if (prev) regBy.value = prev;
+  }
   $("#ttDate").value = ui.ttDate;
   $("#excDate").value = EVENT.dates[0];
   $("#excStart").value = "09:00"; $("#excEnd").value = "10:00";
@@ -1600,6 +1823,10 @@ function init() {
     e.target.value = "";
   });
   $("#btnReset").addEventListener("click", resetData);
+  $("#registryForm").addEventListener("submit", submitRegistryForm);
+  $("#regCancelEdit").addEventListener("click", resetRegistryForm);
+  $("#registrySearch").addEventListener("input", e => { ui.registrySearch = e.target.value; renderRegistry(); });
+  $("#btnExportRegistry").addEventListener("click", () => { download("boothflow-registry.csv", registryCsv(), "text/csv;charset=utf-8"); toast("Registry CSV exported."); });
 
   $("#confirmYes").addEventListener("click", () => {
     closeModal("confirmModal");
@@ -1633,6 +1860,7 @@ function init() {
         commit("Exception deleted.");
       });
     }
+    else if (a === "edit-registry" || a === "delete-registry") handleRegistryAction(a, act.dataset.id);
     else handleShiftAction(a, act.dataset.id);
   });
   document.addEventListener("keydown", e => {
@@ -1645,7 +1873,7 @@ document.addEventListener("DOMContentLoaded", init);
    future backend integration. */
 window.BoothFlow = {
   getState: () => JSON.parse(JSON.stringify(state)),
-  memberStats, slotCoverage, allSlots, findConflicts, timetableCsv, leaderboardCsv,
+  memberStats, slotCoverage, allSlots, findConflicts, timetableCsv, leaderboardCsv, registryCsv, registryTotals,
   exclusivePairViolation,
   generateSchedule: () => generateSchedule(state, []),
   EVENT, STORAGE_KEY, EXCLUSIVE_PAIR,

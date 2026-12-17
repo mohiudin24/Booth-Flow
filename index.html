@@ -247,6 +247,16 @@
         </div>
       </div>
       <div class="card">
+        <div class="card-head"><h2>Close the event</h2></div>
+        <p class="hint" id="lockStatus" data-testid="lock-status">BoothFlow is open for editing.</p>
+        <div class="btn-row">
+          <button class="btn btn-danger" id="btnLock" data-testid="btn-lock">Lock timetable</button>
+          <button class="btn btn-ghost" id="btnUnlock" data-testid="btn-unlock" hidden>Unlock</button>
+          <button class="btn btn-ghost" id="btnViewSummaryManage" data-testid="btn-view-summary-manage">View closing summary</button>
+        </div>
+        <p class="hint">Locking stops all editing for everyone: shifts, exceptions and registry entries. Viewing, search and exports keep working, and everyone sees a closing summary with the highest completed shift hours and the best salesman. Team members should refresh the page once so they have the current version.</p>
+      </div>
+      <div class="card">
         <div class="card-head"><h2>All shift records</h2><span class="hint">Edit, reassign, complete, cancel or delete. Every change updates the dashboard, timetable, profiles and leaderboard immediately.</span></div>
         <div id="allShifts" data-testid="all-shifts"></div>
       </div>
@@ -309,6 +319,13 @@
       <button class="btn btn-ghost" id="confirmNo" data-testid="confirm-no">Cancel</button>
       <button class="btn btn-danger" id="confirmYes" data-testid="confirm-yes">Confirm</button>
     </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="closingModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="closingTitle">
+    <div class="modal-head"><h2 id="closingTitle">Thank you, CC2 Group 5</h2><button class="icon-btn" data-close="closingModal" aria-label="Close">×</button></div>
+    <div id="closingBody" data-testid="closing-body"></div>
   </div>
 </div>
 

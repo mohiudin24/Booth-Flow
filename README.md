@@ -258,3 +258,33 @@ takes precedence from then on.
   **insufficient** = exactly 1 (target is 2).
 - **Conflict** = a member with overlapping shifts, or an assignment outside
   ticked availability with no exception recorded.
+
+## Closing the event: lock and closing summary
+
+When the event is finished and every record is final, open Manage & Data
+and use **Lock timetable** (with confirmation). Locking is part of the
+synced state, so it applies on every phone with the current app version:
+
+- No more editing for anyone: shifts cannot be added, edited, reassigned,
+  completed, cancelled or deleted; exceptions cannot be added or deleted;
+  registry entries cannot be added, edited or deleted; regenerate, reset
+  and JSON import are blocked too. Guards run in the action handlers, not
+  only on the buttons.
+- Viewing, search, filters, profiles, leaderboard and all exports keep
+  working.
+- Everyone sees a closing summary popup once per lock (highest completed
+  shift hours, best salesman by total RM recorded, team totals and a thank
+  you message). It can be reopened any time with **View closing summary**
+  on the dashboard banner or in Manage & Data.
+- **Unlock** in Manage & Data (with confirmation) reopens editing if a
+  final record still needs correcting. Lock again afterwards.
+- Limitation: a phone still running an old cached copy of the app does not
+  know about locking. Team members should refresh once. If an old copy
+  pushes state with no lock field, current copies restore the lock and
+  push it back.
+
+A completed shift records who actually worked. It can be added with a
+one-time availability exception even when two other people already
+completed that slot, and it is not flagged as a scheduling conflict. The
+two person staffing rule still blocks creating such a trio as a scheduled
+shift.

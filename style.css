@@ -280,3 +280,13 @@ html,body{overflow-x:clip}
 .reg-time{white-space:nowrap;color:var(--muted);font-size:13px}
 #registryList .table-wrap{max-height:560px;overflow:auto}
 #registryByMethod .list-item{font-size:14.5px}
+
+/* Lock + closing summary */
+.alert-locked{border-color:#b9c6e8;background:#eef2ff;color:#1c2b52;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.alert-locked strong{color:#1c2b52}
+button:disabled{opacity:.45;cursor:not-allowed}
+.closing-lead{font-size:15px}
+.closing-block{border:1px solid var(--border,#dfe3ee);border-radius:12px;padding:12px 14px;margin:10px 0}
+.closing-block h3{margin:0 0 4px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.closing-block p{margin:0;font-size:16px}
+.closing-thanks{font-size:15px;line-height:1.55}

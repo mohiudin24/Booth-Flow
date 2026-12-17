@@ -358,6 +358,8 @@ function freshState() {
     exceptions: [],
     registry: [],
     registryUpdatedAt: 0,
+    locked: false,
+    lockedAt: 0,
     createdAt: new Date().toISOString(),
     source: "CC2_Group5 sheet snapshot 2026-12-13"
   };
@@ -373,6 +375,8 @@ function loadState() {
         parsed.exceptions = Array.isArray(parsed.exceptions) ? parsed.exceptions : [];
         parsed.registry = Array.isArray(parsed.registry) ? parsed.registry : [];
         parsed.registryUpdatedAt = typeof parsed.registryUpdatedAt === "number" ? parsed.registryUpdatedAt : 0;
+        parsed.locked = !!parsed.locked;
+        parsed.lockedAt = typeof parsed.lockedAt === "number" ? parsed.lockedAt : 0;
         return parsed;
       }
     }
@@ -393,6 +397,7 @@ function loadState() {
           exceptions: Array.isArray(legacy.exceptions) ? legacy.exceptions : [],
           registry: Array.isArray(legacy.registry) ? legacy.registry : [],
           registryUpdatedAt: typeof legacy.registryUpdatedAt === "number" ? legacy.registryUpdatedAt : 0,
+          locked: false, lockedAt: 0,
           createdAt: legacy.createdAt || new Date().toISOString(),
           source: (legacy.source || "CC2_Group5 sheet snapshot 2026-12-13") +
             " · migrated from boothflow.v1 (auto schedule regenerated)"
@@ -413,6 +418,17 @@ function saveState(s) {
 }
 const memberById = id => state.members.find(m => m.id === id);
 const activeShifts = () => state.shifts.filter(s => s.status !== "cancelled");
+/* Event lock: once locked, every mutating action is blocked for everyone
+   (viewing, search, filters and exports keep working). The lock flag is
+   part of the synced state, so it applies on every phone that has the
+   current app version. Unlocking stays possible from Manage & Data with
+   a confirmation, as a safety valve against locking by mistake. */
+const isLocked = () => !!(state && state.locked);
+function guardLocked() {
+  if (!isLocked()) return false;
+  toast("BoothFlow is locked. The event is closed, so no more editing can be done. Viewing and exports still work.", true);
+  return true;
+}
 
 /* ---------- Availability ----------
    A member is available for a period if every hourly slot it touches was
@@ -598,6 +614,9 @@ function findConflicts() {
   const seenPair = new Set();
   activeShifts().forEach(s => {
     if (EXCLUSIVE_PAIR.includes(s.memberId)) return;
+    /* A completed shift records who actually worked; three people having
+       worked a finished slot is history, not a scheduling conflict. */
+    if (s.status === "completed") return;
     const present = exclusivePairViolation(s.memberId, s.date, s.start, s.end, s.id);
     if (!present) return;
     const key = s.date + "|" + present.slice().sort().join(",");
@@ -636,11 +655,12 @@ function shiftRow(s, showMember) {
     "<td>" + statusBadge(s) + (s.notes ? "<br><span class=\"hint\">" + esc(s.notes) + "</span>" : "") +
     (s.exception && s.exceptionReason ? "<br><span class=\"hint\">Exception: " + esc(s.exceptionReason) + "</span>" : "") + "</td>" +
     "<td><div class=\"row-actions\">" +
+    (isLocked() ? '<span class="hint">Locked</span>' :
     "<button class=\"btn btn-ghost btn-sm\" data-action=\"edit\" data-id=\"" + s.id + "\">Edit / reassign</button>" +
     (s.status === "scheduled" ? "<button class=\"btn btn-ghost btn-sm\" data-action=\"complete\" data-id=\"" + s.id + "\">Mark completed</button>" +
       "<button class=\"btn btn-ghost btn-sm\" data-action=\"cancel\" data-id=\"" + s.id + "\">Cancel shift</button>" : "") +
     (s.status !== "scheduled" ? "<button class=\"btn btn-ghost btn-sm\" data-action=\"reopen\" data-id=\"" + s.id + "\">Back to scheduled</button>" : "") +
-    "<button class=\"btn btn-ghost btn-sm\" data-action=\"delete\" data-id=\"" + s.id + "\">Delete</button>" +
+    "<button class=\"btn btn-ghost btn-sm\" data-action=\"delete\" data-id=\"" + s.id + "\">Delete</button>") +
     "</div></td></tr>";
 }
 function shiftTable(shifts, showMember) {
@@ -736,7 +756,11 @@ function renderDashboard() {
     label.toLowerCase().replace(/[^a-z]+/g, "-") + '">' + value + '</div><div class="stat-sub">' + sub + "</div></div>").join("");
 
   const banner = $("#alertBanner");
-  if (uncovered.length || insufficient.length) {
+  if (isLocked()) {
+    banner.innerHTML = '<div class="alert alert-locked" data-testid="locked-banner"><strong>Locked.</strong> ' +
+      "The event is closed and no more editing can be done. Viewing, search and exports still work. " +
+      '<button type="button" class="btn btn-ghost btn-sm" data-action="view-summary" data-testid="btn-view-summary">View closing summary</button></div>';
+  } else if (uncovered.length || insufficient.length) {
     banner.innerHTML = '<div class="alert" data-testid="alert-banner"><strong>Coverage gaps from the original sheet:</strong> ' +
       uncovered.length + " slot(s) have nobody available and " + insufficient.length +
       " slot(s) have only one person available, so full two-person coverage is impossible from ticked availability alone. " +
@@ -873,7 +897,7 @@ function renderProfile(memberId) {
     '<div class="bar" style="max-width:420px"><div style="width:' + Math.round(total / maxHours * 100) + '%"></div></div>' +
     '<p class="hint" style="margin:5px 0 0">Participation: ' + total + "h assigned of " + availTotal +
     " ticked-available slot(s)" + (availTotal ? " (" + Math.round(total / availTotal * 100) + "% of their availability used)" : "; this member ticked no availability in the sheet") + "</p>" +
-    '</div><button class="btn btn-primary" data-action="add-for-member" data-id="' + m.id + '">+ Add shift for this member</button></div>' +
+    '</div><button class="btn btn-primary" data-action="add-for-member" data-id="' + m.id + '"' + (isLocked() ? " disabled" : "") + '>+ Add shift for this member</button></div>' +
     '<div class="stat-grid" style="margin-top:16px">' +
     [["Scheduled shifts", st.scheduledShifts], ["Completed shifts", st.completedShifts],
      ["Scheduled hours", st.scheduledHours + "h"], ["Completed hours", st.completedHours + "h"],
@@ -928,6 +952,21 @@ function renderManage() {
   $("#allShifts").innerHTML = shiftTable(state.shifts, true);
 }
 
+function renderLockState() {
+  const locked = isLocked();
+  ["btnAddShiftTop", "btnAddShiftManage", "btnRegenerateTop", "btnRegenerateManage", "btnReset", "importFile"]
+    .forEach(id => { const el = document.getElementById(id); if (el) el.disabled = locked; });
+  $$("#exceptionForm input, #exceptionForm select, #exceptionForm button").forEach(el => el.disabled = locked);
+  $$("#registryForm input, #registryForm select, #registryForm button").forEach(el => el.disabled = locked);
+  $$('[data-action="delete-exception"], [data-action="add-for-member"], [data-action="edit-registry"], [data-action="delete-registry"]')
+    .forEach(el => el.disabled = locked);
+  const status = $("#lockStatus"), lockBtn = $("#btnLock"), unlockBtn = $("#btnUnlock");
+  if (status) status.textContent = locked
+    ? "BoothFlow is locked. Shifts, exceptions and registry entries can no longer be added, edited or deleted by anyone. Viewing and exports still work."
+    : "BoothFlow is open for editing. Lock it when the event is finished and every record is final.";
+  if (lockBtn) lockBtn.hidden = locked;
+  if (unlockBtn) unlockBtn.hidden = !locked;
+}
 function renderAll() {
   renderDashboard();
   renderTimetable();
@@ -935,6 +974,7 @@ function renderAll() {
   renderLeaderboard();
   renderRegistry();
   renderManage();
+  renderLockState();
 }
 function commit(msg) {
   saveState();
@@ -1064,6 +1104,8 @@ function normalizeRemoteState(s) {
        that does not know about the registry at all. */
     registry: asArray(s.registry).filter(e => e && typeof e === "object" && e.id),
     registryUpdatedAt: typeof s.registryUpdatedAt === "number" ? s.registryUpdatedAt : 0,
+    locked: !!s.locked,
+    lockedAt: typeof s.lockedAt === "number" ? s.lockedAt : 0,
     createdAt: s.createdAt || new Date().toISOString(),
     source: s.source || "live sync"
   };
@@ -1098,6 +1140,14 @@ function applyRemoteEnvelope(env, opts) {
     next.registryUpdatedAt = state.registryUpdatedAt || 0;
     restoreRegistry = true;
   }
+  /* Same protection for the lock: an old cached copy that does not know
+     about locking must not silently unlock a closed event. */
+  let restoreLock = false;
+  if (env.state && !("locked" in env.state) && state && state.locked) {
+    next.locked = true;
+    next.lockedAt = state.lockedAt || 0;
+    restoreLock = true;
+  }
   state = next;
   sync.lastUpdatedAt = env.updatedAt;
   sync.dirty = false;
@@ -1107,7 +1157,8 @@ function applyRemoteEnvelope(env, opts) {
   buildSelects();
   renderAll();
   setSyncStatus("live");
-  if (restoreRegistry) { sync.dirty = true; scheduleSyncPush(); }
+  if (restoreRegistry || restoreLock) { sync.dirty = true; scheduleSyncPush(); }
+  maybeShowClosingPopup();
   return true;
 }
 function maybeApplyPendingRemote() {
@@ -1297,18 +1348,22 @@ function openSlotDetail(date, hour) {
     "<h3>Assigned</h3>" + (cov.covering.length ? shiftTable(cov.covering, true) : '<div class="empty">Nobody assigned to this slot.</div>') +
     "<h3>Ticked available but not assigned (" + availableFree.length + ")</h3>" +
     (availableFree.length
-      ? '<div class="member-chips">' + availableFree.map(m =>
+      ? (isLocked() ? '<div class="member-chips">' + availableFree.map(m =>
+          '<span class="chip">' + esc(m.name) + "</span>").join("") + "</div>"
+        : '<div class="member-chips">' + availableFree.map(m =>
           '<button type="button" class="chip" data-action="add-slot-member" data-member="' + m.id +
-          '" data-date="' + date + '" data-start="' + cov.start + '" data-end="' + cov.end + '">+ ' + esc(m.name) + "</button>").join("") + "</div>"
+          '" data-date="' + date + '" data-start="' + cov.start + '" data-end="' + cov.end + '">+ ' + esc(m.name) + "</button>").join("") + "</div>")
       : '<p class="hint">No other member ticked this slot. To cover it, add a shift with a one-time availability exception after the member confirms.</p>') +
     '<div class="btn-row end"><button class="btn btn-ghost" data-close="detailModal">Close</button>' +
-    '<button class="btn btn-primary" data-action="add-slot" data-date="' + date + '" data-start="' + cov.start +
-    '" data-end="' + cov.end + '">+ Add shift in this slot</button></div>';
+    (isLocked() ? '<span class="hint">Locked. No more editing can be done.</span>'
+      : '<button class="btn btn-primary" data-action="add-slot" data-date="' + date + '" data-start="' + cov.start +
+        '" data-end="' + cov.end + '">+ Add shift in this slot</button>') + '</div>';
   openModal("detailModal");
 }
 
 /* ---------- Shift form (add / edit / reassign) ---------- */
 function openShiftForm(prefill) {
+  if (guardLocked()) return;
   prefill = prefill || {};
   $("#sfId").value = prefill.id || "";
   $("#shiftModalTitle").textContent = prefill.id ? "Edit / reassign shift" : "Add shift";
@@ -1358,7 +1413,10 @@ function validateShift(v) {
   if (!ticked && !coveredByException && v.exception && !v.exceptionReason)
     errors.push("Give a reason for the availability exception (e.g. who confirmed it).");
 
-  if (v.status !== "cancelled" && exclusivePairViolation(v.memberId, v.date, v.start, v.end, v.id || null)) {
+  /* The two person staffing rule applies to scheduled shifts. A completed
+     shift records who actually worked, so it may be added even when two
+     other people already completed that slot. */
+  if (v.status === "scheduled" && exclusivePairViolation(v.memberId, v.date, v.start, v.end, v.id || null)) {
     errors.push("That time on " + dayLabel(v.date) + " " + fmtTime(v.start) + " – " + fmtTime(v.end) +
       " is already fully covered by two people, so " + m.name +
       " cannot be added then. Choose a different time or member, or first move/cancel an existing shift.");
@@ -1382,12 +1440,13 @@ function updateCoverageNote() {
       : "; saving this shift makes it " + (others.length + 1) + " (target 2).") +
     (m ? (ticked ? " " + m.name + " ticked this time as available."
       : " " + m.name + " did NOT tick this time; an exception is required.") : "") +
-    (exclusivePairViolation(v.memberId, v.date, v.start, v.end, v.id || null)
+    (v.status === "scheduled" && exclusivePairViolation(v.memberId, v.date, v.start, v.end, v.id || null)
       ? " ⚠️ That time is already fully covered by two people; this will be blocked on save."
       : "");
 }
 function submitShiftForm(e) {
   e.preventDefault();
+  if (guardLocked()) return;
   const v = formValues();
   const errors = validateShift(v);
   const errBox = $("#sfError");
@@ -1422,6 +1481,7 @@ function submitShiftForm(e) {
 
 /* ---------- Shift actions ---------- */
 function handleShiftAction(action, id) {
+  if (guardLocked()) return;
   const s = state.shifts.find(x => x.id === id);
   if (!s) return;
   const m = memberById(s.memberId);
@@ -1461,6 +1521,7 @@ function handleShiftAction(action, id) {
 }
 
 function regenerate() {
+  if (guardLocked()) return;
   askConfirm("Regenerate auto schedule?",
     "Auto-generated scheduled shifts will be replaced with a fresh fair schedule from ticked availability. " +
     "Manual, completed and cancelled shifts are kept and the scheduler works around them.",
@@ -1538,8 +1599,9 @@ function renderRegistry() {
           '<td><span class="badge badge-method">' + esc(e.method) + "</span></td>" +
           "<td>" + (by ? esc(by.name) : '<span class="hint">Not specified</span>') + "</td>" +
           '<td><div class="row-actions">' +
+          (isLocked() ? '<span class="hint">Locked</span>' :
           '<button class="btn btn-ghost btn-sm" data-action="edit-registry" data-id="' + e.id + '">Edit</button>' +
-          '<button class="btn btn-ghost btn-sm" data-action="delete-registry" data-id="' + e.id + '">Delete</button>' +
+          '<button class="btn btn-ghost btn-sm" data-action="delete-registry" data-id="' + e.id + '">Delete</button>') +
           "</div></td></tr>";
       }).join("") + "</tbody></table></div>"
     : '<div class="empty">' + (q
@@ -1557,6 +1619,7 @@ function resetRegistryForm() {
   $("#regError").hidden = true;
 }
 function openRegistryEdit(id) {
+  if (guardLocked()) return;
   const e = (state.registry || []).find(x => x.id === id);
   if (!e) return;
   ui.editingRegistryId = id;
@@ -1579,6 +1642,7 @@ function openRegistryEdit(id) {
 }
 function submitRegistryForm(ev) {
   ev.preventDefault();
+  if (guardLocked()) return;
   const customerName = $("#regName").value.trim();
   const tpNumber = $("#regTp").value.trim();
   const amount = Math.round(Number($("#regAmount").value) * 100) / 100;
@@ -1614,6 +1678,7 @@ function submitRegistryForm(ev) {
   }
 }
 function handleRegistryAction(action, id) {
+  if (guardLocked()) return;
   const e = (state.registry || []).find(x => x.id === id);
   if (!e) return;
   if (action === "edit-registry") { openRegistryEdit(id); return; }
@@ -1637,6 +1702,94 @@ function registryCsv() {
       e.method, by ? by.name : "", e.notes || "", e.updatedAt || ""]);
   });
   return rows.map(r => r.map(csvCell).join(",")).join("\r\n");
+}
+
+/* ---------- Closing summary and lock ---------- */
+const CLOSING_SEEN_KEY = "boothflow.closingSeen.v1";
+function closingSummary() {
+  const hours = state.members.map(m => ({ m, hours: memberStats(m.id).completedHours }));
+  const maxHours = hours.reduce((n, x) => Math.max(n, x.hours), 0);
+  const topHours = hours.filter(x => x.hours === maxHours && maxHours > 0);
+  const sales = {};
+  let noRecordedBy = 0;
+  (state.registry || []).forEach(e => {
+    const by = e.recordedBy ? memberById(e.recordedBy) : null;
+    if (!by) { noRecordedBy++; return; }
+    if (!sales[by.id]) sales[by.id] = { m: by, total: 0, count: 0 };
+    sales[by.id].total = Math.round((sales[by.id].total + (Number(e.amount) || 0)) * 100) / 100;
+    sales[by.id].count++;
+  });
+  const sellers = Object.values(sales).sort((a, b) => b.total - a.total);
+  const bestTotal = sellers.length ? sellers[0].total : 0;
+  const bestSellers = sellers.filter(x => x.total === bestTotal);
+  const totals = registryTotals();
+  const done = state.shifts.filter(s => s.status === "completed");
+  return {
+    maxHours, topHours, bestSellers, bestTotal, noRecordedBy,
+    entries: totals.count, collected: totals.total,
+    completedHours: done.reduce((n, s) => n + shiftHours(s), 0),
+    completedShifts: done.length
+  };
+}
+function showClosingSummary() {
+  const c = closingSummary();
+  const nameList = list => list.map(x => "<strong>" + esc(x.m.name) + "</strong>").join(", ");
+  const hoursLine = c.topHours.length
+    ? nameList(c.topHours) + " with " + c.maxHours + " completed hour" + (c.maxHours === 1 ? "" : "s") + "."
+    : "No completed shift hours were recorded.";
+  let salesLine;
+  if (c.bestSellers.length) {
+    salesLine = nameList(c.bestSellers) + " with " + fmtRM(c.bestTotal) + " sold" +
+      c.bestSellers.map(x => " (" + x.count + " entr" + (x.count === 1 ? "y" : "ies") + ")").join("") + ".";
+    if (c.noRecordedBy) salesLine += " " + c.noRecordedBy + " entr" + (c.noRecordedBy === 1 ? "y" : "ies") +
+      " had no recorded by name and " + (c.noRecordedBy === 1 ? "was" : "were") + " not counted here.";
+  } else {
+    salesLine = "Best salesman could not be determined because the registry entries had no recorded by name.";
+  }
+  $("#closingBody").innerHTML =
+    '<p class="closing-lead">Our booth event has come to a close. Here is how the team did.</p>' +
+    '<div class="closing-block" data-testid="closing-hours"><h3>Highest completed shift hours</h3><p>' + hoursLine + "</p></div>" +
+    '<div class="closing-block" data-testid="closing-sales"><h3>Best salesman</h3><p>' + salesLine + "</p></div>" +
+    '<div class="closing-block" data-testid="closing-totals"><h3>Team totals</h3><p>' +
+      c.completedHours + " completed shift hours across " + c.completedShifts + " shifts, and " +
+      fmtRM(c.collected) + " collected from " + c.entries + " registry entr" + (c.entries === 1 ? "y" : "ies") + ".</p></div>" +
+    '<p class="closing-thanks" data-testid="closing-thanks">Thank you to every member of CC2 Group 5 for showing up, ' +
+      "helping each other, and making this booth a success. Thank you as well to everyone who visited and supported us. " +
+      "We could not have done it without you.</p>" +
+    '<div class="btn-row end"><button class="btn btn-primary" data-close="closingModal" data-testid="closing-close">Close</button></div>';
+  openModal("closingModal");
+}
+function maybeShowClosingPopup() {
+  if (!isLocked() || !state.lockedAt) return;
+  let seen = "";
+  try { seen = localStorage.getItem(CLOSING_SEEN_KEY) || ""; } catch (e) { /* ignore */ }
+  if (seen === String(state.lockedAt)) return;
+  if (anyModalOpen()) return; // will show on a later load or via the summary button
+  try { localStorage.setItem(CLOSING_SEEN_KEY, String(state.lockedAt)); } catch (e) { /* ignore */ }
+  showClosingSummary();
+}
+function lockTimetable() {
+  if (isLocked()) return;
+  askConfirm("Lock BoothFlow?",
+    "This closes the event for everyone. No more shifts, exceptions or registry entries can be added, edited or deleted on any phone. " +
+    "Viewing, search and exports will still work, and everyone will see the closing summary. " +
+    "Only lock once every record is final. Unlocking is possible from Manage and Data if this was a mistake.",
+    "Lock now", () => {
+      state.locked = true;
+      state.lockedAt = Date.now();
+      commit("BoothFlow is now locked. No more editing can be done.");
+      maybeShowClosingPopup();
+    });
+}
+function unlockTimetable() {
+  if (!isLocked()) return;
+  askConfirm("Unlock BoothFlow?",
+    "Editing will open again for everyone with the link. Only do this if a final record still needs correcting, and lock it again afterwards.",
+    "Unlock", () => {
+      state.locked = false;
+      state.lockedAt = 0;
+      commit("BoothFlow unlocked. Editing is open again.");
+    });
 }
 
 /* ---------- Export / import / reset ---------- */
@@ -1693,6 +1846,7 @@ function validateImported(data) {
   return null;
 }
 function importJsonText(text) {
+  if (guardLocked()) return;
   let data;
   try { data = JSON.parse(text); } catch (e) { toast("Import failed: file is not valid JSON.", true); return; }
   const problem = validateImported(data);
@@ -1712,6 +1866,8 @@ function importJsonText(text) {
         registryUpdatedAt: Array.isArray(data.registry)
           ? (typeof data.registryUpdatedAt === "number" ? data.registryUpdatedAt : Date.now())
           : (state.registryUpdatedAt || 0),
+        locked: !!data.locked,
+        lockedAt: typeof data.lockedAt === "number" ? data.lockedAt : 0,
         createdAt: data.createdAt || new Date().toISOString(),
         source: data.source || "Imported backup"
       };
@@ -1722,6 +1878,7 @@ function importJsonText(text) {
     });
 }
 function resetData() {
+  if (guardLocked()) return;
   askConfirm("Reset to original sheet data?",
     "All manual shift changes, exceptions and completed/cancelled records will be lost, and the " +
     "auto-schedule will be regenerated from the original CC2_Group5 sheet snapshot (13 Dec 2026). " +
@@ -1762,6 +1919,7 @@ function init() {
   state = loadState();
   buildSelects();
   renderAll();
+  maybeShowClosingPopup();
   initSync();
 
   $$(".nav-item").forEach(n => n.addEventListener("click", () => showView(n.dataset.view)));
@@ -1792,6 +1950,7 @@ function init() {
 
   $("#exceptionForm").addEventListener("submit", e => {
     e.preventDefault();
+    if (guardLocked()) return;
     const x = {
       id: uid("exc"), memberId: $("#excMember").value, date: $("#excDate").value,
       start: $("#excStart").value, end: $("#excEnd").value, reason: $("#excReason").value.trim()
@@ -1823,6 +1982,9 @@ function init() {
     e.target.value = "";
   });
   $("#btnReset").addEventListener("click", resetData);
+  $("#btnLock").addEventListener("click", lockTimetable);
+  $("#btnUnlock").addEventListener("click", unlockTimetable);
+  $("#btnViewSummaryManage").addEventListener("click", showClosingSummary);
   $("#registryForm").addEventListener("submit", submitRegistryForm);
   $("#regCancelEdit").addEventListener("click", resetRegistryForm);
   $("#registrySearch").addEventListener("input", e => { ui.registrySearch = e.target.value; renderRegistry(); });
@@ -1854,7 +2016,9 @@ function init() {
     else if (a === "add-slot-member") openShiftForm({
       memberId: act.dataset.member, date: act.dataset.date, start: act.dataset.start, end: act.dataset.end
     });
+    else if (a === "view-summary") showClosingSummary();
     else if (a === "delete-exception") {
+      if (guardLocked()) return;
       askConfirm("Delete this exception?", "Shifts already created using it stay, but will be flagged as conflicts until edited.", "Delete exception", () => {
         state.exceptions = state.exceptions.filter(x => x.id !== act.dataset.id);
         commit("Exception deleted.");
@@ -1874,7 +2038,7 @@ document.addEventListener("DOMContentLoaded", init);
 window.BoothFlow = {
   getState: () => JSON.parse(JSON.stringify(state)),
   memberStats, slotCoverage, allSlots, findConflicts, timetableCsv, leaderboardCsv, registryCsv, registryTotals,
-  exclusivePairViolation,
+  exclusivePairViolation, closingSummary, isLocked,
   generateSchedule: () => generateSchedule(state, []),
   EVENT, STORAGE_KEY, EXCLUSIVE_PAIR,
   syncStatus: () => ({ status: sync.status, dbUrl: sync.dbUrl, clientId: sync.clientId,
